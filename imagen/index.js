@@ -1,9 +1,12 @@
-import { createApp, eventHandler, toWebHandler, createRouter } from "h3";
+import { createApp, eventHandler, toWebHandler, createRouter, getQuery, createError } from "h3";
 import puppeteer from "@cloudflare/puppeteer";
 
-const takeScreenshot = async (env, rule) => {
+const DEFAULT_YEAR = "2026";
+
+const takeScreenshot = async (env, rule, year) => {
+  const cacheKey = `${year}/${rule}`;
   let img;
-  img = await env.SCREENSHOT_CACHE.get(rule, { type: "arrayBuffer" });
+  img = await env.SCREENSHOT_CACHE.get(cacheKey, { type: "arrayBuffer" });
   if (!img) {
     const browser = await puppeteer.launch(env.BROWSER, {
       defaultViewport: {
@@ -15,7 +18,7 @@ const takeScreenshot = async (env, rule) => {
 
     const page = await browser.newPage();
 
-    await page.goto(`https://frctools.com/2026/rule/${rule}`);
+    await page.goto(`https://frctools.com/${year}/rule/${rule}`);
     await page.addStyleTag({
       content: `
       [role="alert"] {
@@ -29,7 +32,7 @@ const takeScreenshot = async (env, rule) => {
     img = await element.screenshot({
       optimizeForSpeed: true,
     });
-    await env.SCREENSHOT_CACHE.put(rule, img, {
+    await env.SCREENSHOT_CACHE.put(cacheKey, img, {
       expirationTtl: 60 * 60 * 24,
     });
     await browser.close();
@@ -41,8 +44,12 @@ const router = createRouter();
 router.get(
   "/rule/:rule/image.png",
   eventHandler(async (event) => {
+    const { year = DEFAULT_YEAR } = getQuery(event);
+    if (typeof year !== "string" || !/^[\w-]+$/.test(year)) {
+      throw createError({ statusCode: 400, statusMessage: "Invalid year" });
+    }
 
-    const img = await takeScreenshot(event.context['cloudflare'].env, event.context.params.rule.toUpperCase());
+    const img = await takeScreenshot(event.context['cloudflare'].env, event.context.params.rule.toUpperCase(), year);
     return new Response(img, {
       headers: {
         "Content-Type": "image/png",
