@@ -1,6 +1,6 @@
 # FRCTools Rules Search
 
-Search and browse FRC and FTC rule manuals quickly. 
+Search and browse FRC and FTC rule manuals quickly.
 
 ## What you can do
 

@@ -1,4 +1,4 @@
-import { MeiliSearch, type SearchParams } from "meilisearch";
+import type { SearchParams } from "meilisearch";
 import { Rule } from "../utils";
 import { z } from "zod";
 export default defineEventHandler(async (event) => {
@@ -14,13 +14,17 @@ export default defineEventHandler(async (event) => {
     return "OK";
   }
 
-  const MEILI_READ_KEY = `2db41b6a1ce3e0daf62e36d67f996e60f41a07807588971a050d7bfb74df5efe`;
   const query = await getValidatedQuery(event, (data) => {
     return z
       .object({
         query: z.string().default(""),
-        year: z.string({ coerce: true }).default(new Date().getFullYear().toString()),
-        semantic: z.enum(['true', 'false']).transform((value) => value === 'true').default(true),
+        year: z
+          .string({ coerce: true })
+          .default(new Date().getFullYear().toString()),
+        semantic: z
+          .enum(["true", "false"])
+          .transform((value) => value === "true")
+          .default(true),
         sections: z.string().optional(),
       })
       .parse(data);
@@ -31,10 +35,7 @@ export default defineEventHandler(async (event) => {
       hits: [],
     };
   }
-  const client = new MeiliSearch({
-    host: "https://meilisearch.frctools.com",
-    apiKey: MEILI_READ_KEY,
-  });
+  const client = useMeili();
   const indexName = `rules-${query.year}`;
   const index = await client.index(indexName);
   let options: SearchParams = {};
@@ -46,7 +47,7 @@ export default defineEventHandler(async (event) => {
   }
 
   if (query.sections) {
-   options["filter"] = query.sections;
+    options["filter"] = query.sections;
   }
   const searchResults = await index.search<Rule>(query.query, options);
   if (

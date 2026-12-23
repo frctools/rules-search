@@ -12,7 +12,7 @@ export const useYearsNav = () => {
     {
       label: "2027 - Biobuzz",
       value: "2027-ftc",
-      emoji: "🐝"
+      emoji: "🐝",
     },
     {
       label: "2026 - Decode",

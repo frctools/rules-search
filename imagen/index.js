@@ -1,4 +1,11 @@
-import { createApp, eventHandler, toWebHandler, createRouter, getQuery, createError } from "h3";
+import {
+  createApp,
+  eventHandler,
+  toWebHandler,
+  createRouter,
+  getQuery,
+  createError,
+} from "h3";
 import puppeteer from "@cloudflare/puppeteer";
 
 const DEFAULT_YEAR = "2026";
@@ -12,7 +19,7 @@ const takeScreenshot = async (env, rule, year) => {
       defaultViewport: {
         width: 2400,
         height: 1080,
-        deviceScaleFactor: 2 
+        deviceScaleFactor: 2,
       },
     });
 
@@ -23,8 +30,8 @@ const takeScreenshot = async (env, rule, year) => {
       content: `
       [role="alert"] {
         display: none !important;
-      }`
-    })
+      }`,
+    });
     const element = await page.waitForSelector(".prose");
     if (!element) {
       throw new Error("Could not find rule");
@@ -49,7 +56,11 @@ router.get(
       throw createError({ statusCode: 400, statusMessage: "Invalid year" });
     }
 
-    const img = await takeScreenshot(event.context['cloudflare'].env, event.context.params.rule.toUpperCase(), year);
+    const img = await takeScreenshot(
+      event.context["cloudflare"].env,
+      event.context.params.rule.toUpperCase(),
+      year,
+    );
     return new Response(img, {
       headers: {
         "Content-Type": "image/png",

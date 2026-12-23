@@ -7,7 +7,7 @@
 
 @plugin "@tailwindcss/typography";
 
-@theme {
+@theme static {
   --font-display: "Bricolage Grotesque", sans-serif;
 
   --color-havelock-blue-50: #f1f8fd;
@@ -21,13 +21,6 @@
   --color-havelock-blue-800: #335e9a;
   --color-havelock-blue-900: #2e507a;
   --color-havelock-blue-950: #20324b;
-
-}
-
-div:is([style*="margin-left: 1.0in; margin-right: 1.0in"]):has(.BlueBox),
-div:is([style*="margin-left:1.0in;margin-right:1.0in"]):has(.BlueBox) {
-  margin-left: 0 !important;
-  margin-right: 0 !important;
 }
 
 .thisClassDoesntExist {
@@ -35,6 +28,194 @@ div:is([style*="margin-left:1.0in;margin-right:1.0in"]):has(.BlueBox) {
   /* silly little hack to make fonts plugin install it */
 }
 
-.BlueBox > .HyperlinksChar {
-  color: var(--color-black) !important;
+.rule-content {
+  color: var(--ui-text-toned);
+  font-size: 0.9375rem;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+  overflow-x: auto;
+}
+.rule-content-sm {
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+.rule-content-lg {
+  font-size: 1.0625rem;
+  line-height: 1.75;
+}
+
+.rule-content p {
+  margin: 0 0 0.85em;
+}
+.rule-content > :last-child,
+.rule-content p:last-child {
+  margin-bottom: 0;
+}
+.rule-content b,
+.rule-content strong {
+  color: var(--ui-text-highlighted);
+  font-weight: 600;
+}
+.rule-content a[href] {
+  color: var(--ui-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rule-content .rule-anchor {
+  color: inherit;
+}
+
+.rule-content :is(h2, h3, h4) {
+  margin: 1.25em 0 0.5em;
+  color: var(--ui-text-highlighted);
+  font-weight: 600;
+}
+.rule-content ul,
+.rule-content ol {
+  margin: 0 0 0.85em;
+  padding-left: 1.4em;
+  list-style: disc;
+}
+.rule-content ol {
+  list-style: decimal;
+}
+
+.rule-content .rule-lead > b:first-of-type {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  color: var(--ui-primary);
+  margin-right: 0.4em;
+}
+.rule-content [class^="Headline"] {
+  color: var(--ui-text-highlighted);
+  font-weight: 600;
+}
+.rule-content .rule-lead-stripped [class^="Headline"],
+.rule-content .rule-lead-stripped [class*="Char"] {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.rule-term {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-decoration-color: var(--ui-border-accented);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition:
+    text-decoration-color 0.15s,
+    color 0.15s;
+}
+.rule-term:hover {
+  color: var(--ui-text-highlighted);
+  text-decoration-color: var(--ui-primary);
+}
+
+.rule-content .Violation {
+  margin: 1em 0;
+  padding: 0.75em 1em;
+  border: 1px solid color-mix(in oklab, var(--ui-error) 25%, var(--ui-border));
+  border-radius: calc(var(--ui-radius) * 2);
+  background: color-mix(in oklab, var(--ui-error) 6%, transparent);
+  color: var(--ui-text-highlighted);
+}
+.rule-content .Violation:first-child {
+  margin-top: 0;
+}
+.rule-violation-label {
+  display: inline-block;
+  margin-right: 0.6em;
+  padding: 0.1em 0.5em;
+  border-radius: var(--ui-radius);
+  background: color-mix(in oklab, var(--ui-error) 14%, transparent);
+  color: var(--ui-error);
+  font-size: 0.8em;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  vertical-align: 0.08em;
+}
+
+.rule-content .rule-list-item {
+  position: relative;
+  padding-left: 1.9em;
+  margin-bottom: 0.5em;
+}
+.rule-list-marker {
+  position: absolute;
+  left: 0;
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.rule-content .rule-callout {
+  margin: 1em 0;
+  padding: 0.75em 1em;
+  border: 1px solid color-mix(in oklab, var(--ui-primary) 25%, var(--ui-border));
+  border-radius: calc(var(--ui-radius) * 2);
+  background: color-mix(in oklab, var(--ui-primary) 7%, transparent);
+  color: var(--ui-text-toned);
+  font-size: 0.94em;
+}
+.rule-content .rule-callout p {
+  margin-bottom: 0.6em;
+}
+.rule-content .rule-callout > :last-child {
+  margin-bottom: 0;
+}
+.rule-content .rule-callout :is(b, strong) {
+  color: var(--ui-text-toned);
+}
+
+.rule-content img {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  margin: 0.75em auto;
+  padding: 0.75em;
+  border: 1px solid var(--ui-border);
+  border-radius: calc(var(--ui-radius) * 2);
+  background: white;
+}
+.rule-content .MsoCaption,
+.rule-content [class*="caption"] {
+  margin-top: 0.75em;
+  text-align: center;
+  font-size: 0.85em;
+  color: var(--ui-text-muted);
+}
+
+.rule-content table {
+  width: 100% !important;
+  margin: 1.25em 0;
+  border-collapse: collapse;
+  font-size: 0.9em;
+  line-height: 1.5;
+}
+.rule-content td,
+.rule-content th {
+  padding: 0.5em 0.75em;
+  border: 1px solid var(--ui-border);
+  vertical-align: top;
+  text-align: left;
+}
+.rule-content td p,
+.rule-content th p {
+  margin: 0;
+}
+.rule-content thead td,
+.rule-content thead th {
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-highlighted);
+  font-weight: 600;
+}
+.rule-content thead b {
+  font-weight: inherit;
+}
+
+.rule-highlight {
+  padding: 0;
+  background: color-mix(in oklab, var(--ui-warning) 28%, transparent);
+  color: inherit;
 }

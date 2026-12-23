@@ -5,7 +5,7 @@ const props = defineProps<{
 </script>
 
 <template>
-  <UTooltip :text="props.label"
-    ><span class="decoration-dotted	 underline text-semibold"><slot/></span></UTooltip
-  >
+  <UTooltip :text="props.label">
+    <span class="rule-term"><slot /></span>
+  </UTooltip>
 </template>

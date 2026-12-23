@@ -1,116 +1,201 @@
 <template>
-  <div>
-    <UContainer class="flex flex-col gap-4 dark:bg-[#222]" v-if="!error">
-
-      <div
-        ref="container"
-        :class="{ 'max-h-[320px] overflow-hidden': !expanded }"
-        class="relative pb-10 transition-all duration-300 max-h-1000"
-      >
-        <RenderHtml :html="data.text" />
-        <div
-          class="bottom-0 w-full absolute bg-white/45 dark:bg-gray-800/45  backdrop-blur-md p-2 cursor-pointer font-bold justify-between flex"
-          :class="{'cursor-pointer': isOverflowing}"
-          @click="buttonHandler"
-        >
-        <div class="flex gap-1 justify-center items-center" v-if="isOverflowing" >
-          {{ expanded ? `Shrink Rule` : `Expand Rule` }}
-          <UIcon
-            :name="expanded ? `heroicons:arrow-up` : `heroicons:arrow-down`"
-          ></UIcon></div>
-         <UButton size="xs" to="/" target="_blank">Search Rules on <span class="font-bold font-display" @click="(e)=>e.stopPropagation()">FRCTools</span></UButton>
+  <div ref="root" class="p-px">
+    <article
+      v-if="data"
+      class="overflow-hidden rounded-lg border border-default bg-default"
+    >
+      <header class="flex items-start gap-3 px-4 pt-3.5 pb-2">
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
+          <div class="flex min-w-0 items-center gap-2 text-xs text-muted">
+            <span
+              class="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 font-mono font-semibold text-primary"
+            >
+              {{ data.name }}
+            </span>
+            <span v-if="sectionLabel" class="truncate">{{ sectionLabel }}</span>
+          </div>
+          <a
+            :href="rulePath"
+            target="_blank"
+            rel="noopener"
+            class="font-display text-lg font-bold leading-snug text-highlighted text-balance transition-colors hover:text-primary"
+          >
+            {{ title }}
+          </a>
         </div>
-      </div>
-    </UContainer>
-    <UContainer class="flex flex-col gap-4 mt-4" v-else>
-      <div
-        class="flex flex-col items-center justify-center flex-1 px-6 py-14 sm:px-14"
-      >
-        <UIcon
-          name="heroicons:exclamation-circle"
-          class="size-10 mx-auto text-gray-400 dark:text-gray-500 mb-4"
-        ></UIcon>
+        <UTooltip text="Open on FRCTools">
+          <UButton
+            :to="rulePath"
+            external
+            target="_blank"
+            icon="i-lucide-square-arrow-out-up-right"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            aria-label="Open on FRCTools"
+          />
+        </UTooltip>
+      </header>
 
-        <p class="text-sm text-center text-gray-900 dark:text-white">
-          Something went wrong
-        </p>
+      <div class="relative">
+        <div
+          class="overflow-hidden px-4 transition-[max-height] duration-300 ease-out"
+          :style="{
+            maxHeight: overflowing
+              ? `${expanded ? contentHeight : COLLAPSED_HEIGHT}px`
+              : undefined,
+          }"
+        >
+          <div ref="content">
+            <RenderHtml
+              v-if="bodyHtml"
+              :html="bodyHtml"
+              :headless="!!heading"
+              size="sm"
+            />
+            <p v-else class="text-sm text-muted">
+              This section heading has no text of its own.
+            </p>
+          </div>
+        </div>
+        <div
+          v-if="overflowing"
+          class="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-(--ui-bg) to-transparent transition-opacity duration-300"
+          :class="expanded ? 'opacity-0' : 'opacity-100'"
+        />
       </div>
-    </UContainer>
+
+      <footer
+        class="mt-3 flex items-center justify-between gap-2 border-t border-default px-2 py-1.5"
+      >
+        <UButton
+          v-if="overflowing"
+          :label="expanded ? 'Show less' : 'Show full rule'"
+          :trailing-icon="
+            expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'
+          "
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :aria-expanded="expanded"
+          @click="expanded = !expanded"
+        />
+        <span v-else />
+        <a
+          :href="searchUrl"
+          target="_blank"
+          rel="noopener"
+          class="px-2 text-xs text-muted transition-colors hover:text-primary"
+        >
+          {{ yearLabel }} · <span class="font-display font-bold">FRCTools</span>
+        </a>
+      </footer>
+    </article>
+
+    <div
+      v-else
+      class="flex items-center gap-3 rounded-lg border border-default bg-default px-4 py-3"
+    >
+      <UIcon name="i-lucide-file-question" class="size-5 shrink-0 text-muted" />
+      <p class="min-w-0 flex-1 text-sm text-muted">
+        Couldn't find
+        <span class="font-mono font-semibold text-highlighted">{{ rule }}</span>
+        in the {{ yearLabel }}.
+      </p>
+      <UButton
+        :to="searchUrl"
+        target="_blank"
+        label="Search"
+        color="neutral"
+        variant="outline"
+        size="xs"
+      />
+    </div>
   </div>
 </template>
 
 <script setup>
 import { upperFirst } from "scule";
 import { useResizeObserver } from "@vueuse/core";
-const route = useRoute();
-const validYears = useYears();
-if (!validYears.includes(route.params.year)) {
-  await navigateTo(`/${validYears[0]}`);
-}
-const year = ref(route.params.year);
-const expanded = ref(false);
-const el = useTemplateRef("container");
-const isOverflowing = ref(false);
 
-const updateMainWindow = () => {
-  window.parent.postMessage(`${el.value?.clientHeight}`, '*');
-};
-useResizeObserver(el, (entries) => {
-   updateMainWindow();
-})
-
-const buttonHandler = () => {
-   expanded.value = !expanded.value;
-   updateMainWindow();
-}
-onMounted(() => {
-  isOverflowing.value = el.value?.scrollHeight > el.value?.clientHeight;
-  updateMainWindow();
-});
-const rule = ref(route.params.rule);
-const { data, status, error, clear } = await useFetch("/api/rule", {
-  query: {
-    year: year.value,
-    query: rule.value,
+definePageMeta({
+  middleware: (to) => {
+    if (to.query.theme == "light" || to.query.theme == "dark") {
+      to.meta.colorMode = to.query.theme;
+    }
   },
 });
-const items = computed(() => {
-  return [
-    {
-      label: "Home",
-      to: "/",
-      icon: "i-lucide-house",
-      target: "_blank",
-    },
-    {
-      label: year.value,
-      to: `/${year.value}`,
-      icon: "i-lucide-calendar",
-      target: "_blank",
-    },
-    {
-      label: `${upperFirst(data.value.type)} ${data.value.name}`,
-      to: `/${year.value}/rule/${rule.value}`,
-    },
-  ];
+
+const COLLAPSED_HEIGHT = 240;
+const OVERFLOW_SLACK = 48;
+
+const route = useRoute();
+const year = String(route.params.year);
+const rule = String(route.params.rule);
+const origin = useRequestURL().origin;
+
+const { data } = await useFetch("/api/rule", {
+  query: { year, query: rule },
+});
+
+const yearEntry = useYearsNav().find((y) => y.value == year);
+const yearLabel = `${year.includes("ftc") ? "FTC " : ""}${yearEntry?.label.replace(" - ", " ") ?? year} manual`;
+const rulePath = `/${year}/rule/${data.value?.name ?? rule}`;
+const searchUrl = `/${useYears().includes(year) ? year : ""}`;
+
+const heading = computed(() => ruleHeading(data.value?.text));
+const sectionEntry = computed(() =>
+  heading.value ? null : sectionHeading(data.value?.text),
+);
+const bodyHtml = computed(() =>
+  sectionEntry.value ? sectionEntry.value.body : data.value?.text,
+);
+const sectionLabel = computed(() => {
+  const s = parseSection(data.value?.section);
+  return s ? (s.number ? `${s.number}. ${s.name}` : s.name) : null;
+});
+const title = computed(
+  () =>
+    heading.value?.title ??
+    sectionEntry.value?.title ??
+    (data.value ? `${upperFirst(data.value.type)} ${data.value.name}` : rule),
+);
+
+const content = useTemplateRef("content");
+const contentHeight = ref(0);
+const expanded = ref(false);
+const overflowing = computed(
+  () => contentHeight.value > COLLAPSED_HEIGHT + OVERFLOW_SLACK,
+);
+useResizeObserver(content, () => {
+  contentHeight.value = content.value?.offsetHeight ?? 0;
+});
+
+const root = useTemplateRef("root");
+const postHeight = () => {
+  if (!root.value || window.parent === window) return;
+  window.parent.postMessage(
+    String(Math.ceil(root.value.getBoundingClientRect().height)),
+    "*",
+  );
+};
+useResizeObserver(root, postHeight);
+onMounted(postHeight);
+
+useHead({
+  htmlAttrs: { class: "frctools-embed" },
+  base: { target: "_blank" },
+  link: [{ rel: "canonical", href: `${origin}${rulePath}` }],
 });
 useSeoMeta({
-  title: `${upperFirst(data.value.type)} ${data.value.name}`,
-  ogTitle: `${upperFirst(data.value.type)} ${data.value.name}`,
-  ogImage: data.value.additionalContent.find((x) => x?.type == "image")?.src,
-  description: data.value.summary,
-  ogDescription: data.value.summary,
-});
-useHead({
-  link: [
-    {
-      href: `https://frctools.com/api/apub?year=${year.value}&query=${rule.value}`,
-      rel: "alternate",
-      title: "ActivityPub (JSON)",
-      type: "application/activity+json",
-    },
-  ],
+  title: data.value ? `${data.value.name}: ${title.value}` : `Rule ${rule}`,
+  robots: "noindex",
 });
 </script>
 
-<style></style>
+<style>
+html.frctools-embed,
+html.frctools-embed body {
+  background: transparent;
+}
+</style>

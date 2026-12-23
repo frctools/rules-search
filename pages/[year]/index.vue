@@ -1,102 +1,137 @@
 <template>
   <div>
     <Nav v-model="yearNav" page="Search" />
-    <UContainer class="pt-4 flex flex-col gap-4">
-      <ULink to="/" v-if="year != useYearsNav()[0].value && !year.includes('ftc')">
-        <UAlert title="Heads up!"
-          :description="`You are viewing rules from the ${year} manual. Click here to see the latest version.`" />
-      </ULink>
+    <UContainer class="py-6 flex flex-col gap-4">
+      <UAlert
+        v-if="year != useYearsNav()[0].value && !year.includes('ftc')"
+        icon="i-lucide-history"
+        color="warning"
+        variant="subtle"
+        :title="`You're viewing the ${year} manual`"
+        :actions="[
+          {
+            label: 'Go to latest',
+            to: '/',
+            color: 'warning',
+            variant: 'outline',
+          },
+        ]"
+        orientation="horizontal"
+      />
 
-      <div
-        class="flex flex-col md:flex-row justify-between gap-2 items-center flex-wrap"
-      >
+      <div class="flex flex-col gap-3">
         <UInput
-          placeholder="Search..."
-          class="flex-1 w-full "
-          size="lg"
           v-model="query"
+          placeholder="Search the manual..."
+          icon="i-lucide-search"
+          size="xl"
+          class="w-full"
+          autofocus
+          :loading="loading"
         />
-        <div class="flex gap-2 items-center justify-between md:flex-row flex-col w-full md:w-auto ">
-          <UButton :to="`/${year}/advanced`" variant="outline" >
-            Advanced Search
-          </UButton>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
           <USelectMenu
             v-model="selectedSections"
             multiple
             :items="sections"
             :loading="sectionsStatus == 'pending'"
-            class="max-w-full md:max-w-48"
-            default-value="sections"
-          />
-
-          <UCheckbox
-            v-model="semanticEnabled"
-            label="Semantic search"
-            size="xl"
-          />
+            icon="i-lucide-list-filter"
+            placeholder="All sections"
+            class="w-full sm:w-64"
+          >
+            <template #default="{ modelValue }">
+              <span class="truncate">
+                {{
+                  !modelValue?.length || modelValue.length === sections?.length
+                    ? "All sections"
+                    : `${modelValue.length} of ${sections?.length} sections`
+                }}
+              </span>
+            </template>
+          </USelectMenu>
+          <USwitch v-model="semanticEnabled" label="Semantic search" />
+          <div class="flex items-center gap-1 sm:ml-auto">
+            <UButton
+              :to="`/${year}/manual`"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-book-open-text"
+            >
+              Read the manual
+            </UButton>
+            <UButton
+              :to="`/${year}/advanced`"
+              variant="ghost"
+              trailing-icon="i-lucide-sparkles"
+            >
+              Advanced search
+            </UButton>
+          </div>
         </div>
       </div>
+
       <div
-        v-if="!resultData?.hits.length || loading"
-        class="flex justify-center items-center"
+        v-if="!loading && resultData?.hits?.length"
+        class="flex flex-col gap-4"
       >
-        <div
-          class="flex flex-col items-center justify-center flex-1 px-6 py-14 sm:px-14"
-        >
-          <UIcon
-            name="heroicons:circle-stack-20-solid"
-            class="size-10 mx-auto text-gray-400 dark:text-gray-500 mb-4"
-            v-if="!loading"
-          ></UIcon>
-          <UIcon
-            name="heroicons:arrow-path-20-solid"
-            class="size-10 mx-auto text-gray-400 dark:text-gray-500 mb-4 animate-spin"
-            v-else
-          ></UIcon>
+        <p class="text-sm text-muted">
+          {{ resultData.hits.length }} result{{
+            resultData.hits.length === 1 ? "" : "s"
+          }}
+        </p>
+        <RuleResultCard
+          v-for="result of resultData.hits"
+          :key="result.id"
+          :rule="result"
+          :year="year"
+        />
+      </div>
 
-          <p class="text-sm text-center text-gray-900 dark:text-white">
-            <span v-if="!query.length"
-              >Nothing yet.
-              <span
-                class="bold text-havelock-blue-500 cursor-pointer"
-                @click="randomSearch"
-                >Search something!</span
-              ></span
-            >
-            <span v-else-if="!loading"
-              >No results found for "{{ query }}".</span
-            >
-            <span v-else>Loading...</span>
-          </p>
-        </div>
-      </div>
-      <div class="flex gap-4 flex-col" v-if="!loading">
-        <UCard v-for="result of resultData?.hits" :key="result.id">
-          <template #header>
-            <div class="flex justify-between">
-              <NuxtLink
-                class="font-bold text-xl"
-                :to="`/${year}/rule/${result.name}`"
-              >
-                {{ upperFirst(result.type) }} {{ result.name }}
-              </NuxtLink>
-              <UButton
-                size="sm"
-                variant="outline"
-                icon="heroicons-solid:share"
-                @click="share(result)"
-              ></UButton>
-            </div>
-          </template>
-          <RenderHtml :html="result.text" />
-        </UCard>
-      </div>
+      <UEmpty
+        v-else-if="loading"
+        icon="i-lucide-loader-circle"
+        title="Searching..."
+        variant="naked"
+        :ui="{ avatar: 'animate-spin' }"
+        class="py-14"
+      />
+      <UEmpty
+        v-else-if="!query.length"
+        icon="i-lucide-book-open"
+        title="Search the manual"
+        description="Look up rules by number, keyword, or topic."
+        variant="naked"
+        :actions="[
+          {
+            label: 'Try a random search',
+            icon: 'i-lucide-shuffle',
+            variant: 'subtle',
+            onClick: randomSearch,
+          },
+        ]"
+        class="py-14"
+      />
+      <UEmpty
+        v-else
+        icon="i-lucide-search-x"
+        title="No results"
+        :description="`Nothing matched “${query}”. Try different keywords or Advanced Search.`"
+        variant="naked"
+        :actions="[
+          {
+            label: 'Advanced search',
+            icon: 'i-lucide-sparkles',
+            variant: 'subtle',
+            to: `/${year}/advanced`,
+          },
+        ]"
+        class="py-14"
+      />
     </UContainer>
   </div>
 </template>
 
 <script setup>
-import { upperFirst } from "scule";
 import { watch } from "vue";
 import { useRouteQuery } from "@vueuse/router";
 import { watchDebounced } from "@vueuse/core";
@@ -106,7 +141,10 @@ if (!validYears.includes(route.params.year)) {
   await navigateTo(`/${validYears[0]}`);
 }
 const query = useRouteQuery("query", "");
-const semanticEnabled = useRouteQuery("semantic", true);
+const semanticEnabled = useRouteQuery("semantic", true, {
+  get: (v) => v === true || v === "true",
+  set: (v) => (v ? "true" : "false"),
+});
 const year = ref(route.params.year);
 const loading = ref(false);
 
@@ -130,11 +168,10 @@ const { data: sections, status: sectionsStatus } = await useFetch(
       hits.map((section) => {
         return section.value;
       }),
-  }
+  },
 );
 const selectedSections = ref([]);
 watchEffect(() => (selectedSections.value = sections.value));
-
 const { data, status, error, clear } = await useFetch("/api/search", {
   query: {
     year: year.value,
@@ -150,39 +187,29 @@ const { data, status, error, clear } = await useFetch("/api/search", {
 });
 const resultData = ref(data);
 resultData.value = data.value;
-const refresh = async (value) => {
+let requestId = 0;
+const refresh = async () => {
+  const id = ++requestId;
   loading.value = true;
-
-  resultData.value = await $fetch("/api/search", {
-    query: {
-      year: year.value,
-      query: query.value,
-      semantic: semanticEnabled.value,
-      sections: selectedSections.value
-        .map((section) => `section = '${section}'`)
-        .join(" OR "),
-    },
-    onResponse() {
-      useTrackEvent(semanticEnabled.value ? "semantic_search" : "search");
-      loading.value = false;
-    },
-  });
-};
-
-const share = async (result) => {
-  const shareData = {
-    title: `${upperFirst(result.type)} ${result.name}`,
-    text: `Learn about rule ${result.name}`,
-    url: `https://frctools.com/${year.value}/rule/${result.name}`,
-  };
-  if (navigator.share && navigator.canShare(shareData)) {
-    navigator.share(shareData);
-  } else {
-    await navigator.clipboard.writeText(
-      `https://frctools.com/${year.value}/rule/${result.name}`
-    );
+  try {
+    const res = await $fetch("/api/search", {
+      query: {
+        year: year.value,
+        query: query.value,
+        semantic: semanticEnabled.value,
+        sections: selectedSections.value
+          .map((section) => `section = '${section}'`)
+          .join(" OR "),
+      },
+    });
+    if (id !== requestId) return;
+    resultData.value = res;
+    useTrackEvent(semanticEnabled.value ? "semantic_search" : "search");
+  } finally {
+    if (id === requestId) loading.value = false;
   }
 };
+
 const randomSearches = [
   "batteries",
   "wire gauge",
@@ -195,8 +222,10 @@ const randomSearches = [
 ];
 const randomSearch = () => {
   query.value =
-    randomSearches[Math.floor(Math.random() * randomSearches.length - 1)];
+    randomSearches[Math.floor(Math.random() * randomSearches.length)];
 };
+
+watch(query, () => (loading.value = true));
 watchDebounced(query, refresh, { debounce: 200 });
 watch(semanticEnabled, refresh);
 watch(selectedSections, refresh);
@@ -208,8 +237,5 @@ useSeoMeta({
 <style>
 html {
   scrollbar-gutter: stable;
-}
-.prose > *:is([style*="text-indent:-.25in"]) {
-  text-indent: revert !important;
 }
 </style>

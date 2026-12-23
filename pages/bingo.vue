@@ -9,32 +9,30 @@
       ></div>
     </div>
 
-    <UContainer class="mt-4">
-      <div class="flex flex-wrap gap-2 overflow-x-auto p-2">
-        <div
-          v-for="(row, i) in rows"
-          :key="i + 'row'"
-          class="flex flex-row gap-2"
+    <UContainer class="py-6 flex flex-col gap-6">
+      <div class="grid grid-cols-5 gap-1.5 sm:gap-2 max-w-4xl w-full mx-auto">
+        <button
+          v-for="card of pickedCards"
+          :key="card"
+          type="button"
+          class="aspect-square flex items-center justify-center p-1.5 sm:p-3 rounded-md border text-center text-[10px] leading-tight sm:text-sm transition-colors"
+          :class="
+            isSelected(card)
+              ? 'border-success bg-success/15 text-highlighted font-medium'
+              : 'border-default bg-elevated/50 hover:bg-elevated text-toned'
+          "
+          :aria-pressed="isSelected(card)"
+          @click="toggle(card)"
         >
-          <UCard
-            class="card size-48 flex justify-center items-center cursor-pointer rounded-md"
-            v-for="card of row"
-            :key="card"
-            @click="toggle(card)"
-            :class="
-              isSelected(card) ? 'border-green-400 border bg-green-100' : ''
-            "
-          >
-            <span>{{ card }}</span>
-          </UCard>
-        </div>
+          {{ card }}
+        </button>
       </div>
-      <div class="italic flex w-full justify-center">
-        a frctools project - check out our rules search at
-        <NuxtLink to="/" class="bold text-havelock-blue-500 ml-1">
-          https://frctools.com</NuxtLink
-        >
-      </div>
+      <p class="text-sm text-muted text-center">
+        A FRCTools project. Check out our
+        <NuxtLink to="/" class="text-primary font-medium hover:underline"
+          >rules search</NuxtLink
+        >.
+      </p>
     </UContainer>
   </div>
 </template>
@@ -43,8 +41,6 @@
 import WinModal from "~/components/WinModal.vue";
 import { vConfetti } from "@neoconfetti/vue";
 import { useWindowSize } from "@vueuse/core";
-
-
 
 const BINGO_CARDS = [
   "Dean Kamen goes on a random STEM tangent",
@@ -82,7 +78,7 @@ const BINGO_CARDS = [
   "Robots building children",
   "It's a terrain game",
   "Yellow game piece",
-  "Game piece is called seaweed"
+  "Game piece is called seaweed",
 ];
 const { data: pickedCards } = await useAsyncData("pickedCards", () => {
   const pickedCards = [];
@@ -100,6 +96,7 @@ const { data: pickedCards } = await useAsyncData("pickedCards", () => {
 
 const selectedCards = ref([]);
 const toggle = (card) => {
+  if (card == "FREE SPACE") return;
   if (!selectedCards.value.includes(card)) {
     selectedCards.value.push(card);
   } else {

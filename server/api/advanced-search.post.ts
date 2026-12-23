@@ -1,7 +1,7 @@
-import { GoogleGenAI } from "@google/genai";
-import { MeiliSearch, type SearchParams } from "meilisearch";
+import type { MeiliSearch, SearchParams } from "meilisearch";
 import { z } from "zod";
 import type { Rule } from "../utils";
+import { htmlToText } from "../../utils/rule";
 
 const requestSchema = z.object({
   query: z.string().min(1),
@@ -24,23 +24,13 @@ const rankingSchema = z.object({
       z.object({
         id: z.string(),
         phrases: z.array(z.string()).default([]),
-      })
+      }),
     )
     .default([]),
 });
 
-type GeminiDecision = z.infer<typeof decisionSchema>;
-type GeminiRanking = z.infer<typeof rankingSchema>;
-
-type GeminiResponseSchema = {
-  type: "OBJECT" | "ARRAY" | "STRING" | "NUMBER" | "INTEGER" | "BOOLEAN";
-  properties?: Record<string, GeminiResponseSchema>;
-  items?: GeminiResponseSchema;
-  required?: string[];
-};
-
-const MEILI_READ_KEY = "2db41b6a1ce3e0daf62e36d67f996e60f41a07807588971a050d7bfb74df5efe";
-const GEMINI_MODEL = "gemini-3.5-flash-lite";
+type Decision = z.infer<typeof decisionSchema>;
+type Ranking = z.infer<typeof rankingSchema>;
 
 const escapeFilterValue = (value: string) => value.replace(/'/g, "\\'");
 
@@ -63,75 +53,85 @@ const rankingCandidateHit = (hit: Rule) => ({
   name: hit.name,
   type: hit.type,
   section: (hit as Rule & { section?: string }).section || "",
-  summary: cleanText(hit.summary || hit.textContent || "").slice(0, 280),
-  text: hit.text,
+  text: htmlToText(hit.text || ""),
 });
 
-const decisionResponseSchema: GeminiResponseSchema = {
-  type: "OBJECT",
-  required: ["satisfied", "followupSearches", "rerankInstruction", "filterInstruction"],
+const decisionJsonSchema = {
+  type: "object",
   properties: {
-    satisfied: { type: "BOOLEAN" },
+    satisfied: { type: "boolean" },
     followupSearches: {
-      type: "ARRAY",
-      items: { type: "STRING" },
+      type: "array",
+      maxItems: 4,
+      items: { type: "string", maxLength: 120 },
     },
-    rerankInstruction: { type: "STRING" },
-    filterInstruction: { type: "STRING" },
+    rerankInstruction: { type: "string", maxLength: 400 },
+    filterInstruction: { type: "string", maxLength: 400 },
   },
+  required: [
+    "satisfied",
+    "followupSearches",
+    "rerankInstruction",
+    "filterInstruction",
+  ],
+  additionalProperties: false,
 };
 
-const rankingResponseSchema: GeminiResponseSchema = {
-  type: "OBJECT",
-  required: ["rankedIds", "droppedIds", "highlights"],
+const rankingJsonSchema = {
+  type: "object",
   properties: {
-    rankedIds: {
-      type: "ARRAY",
-      items: { type: "STRING" },
-    },
-    droppedIds: {
-      type: "ARRAY",
-      items: { type: "STRING" },
-    },
+    rankedIds: { type: "array", items: { type: "string" } },
+    droppedIds: { type: "array", items: { type: "string" } },
     highlights: {
-      type: "ARRAY",
+      type: "array",
       items: {
-        type: "OBJECT",
-        required: ["id", "phrases"],
+        type: "object",
         properties: {
-          id: { type: "STRING" },
+          id: { type: "string" },
           phrases: {
-            type: "ARRAY",
-            items: { type: "STRING" },
+            type: "array",
+            maxItems: 5,
+            items: { type: "string", maxLength: 160 },
           },
         },
+        required: ["id", "phrases"],
+        additionalProperties: false,
       },
     },
   },
+  required: ["rankedIds", "droppedIds", "highlights"],
+  additionalProperties: false,
 };
 
-const callGeminiJson = async <T>(gemini: GoogleGenAI, prompt: string, responseSchema: GeminiResponseSchema): Promise<T> => {
+const callFireworks = async (
+  step: string,
+  options: Parameters<typeof fireworksJson>[0],
+): Promise<unknown> => {
   try {
-    const response = await gemini.models.generateContent({
-      model: GEMINI_MODEL,
-      contents: prompt,
-      config: {
-        temperature: 0.2,
-        responseMimeType: "application/json",
-        responseSchema,
-      },
-    });
-
-    const text = response.text?.trim() || "{}";
-    return JSON.parse(text) as T;
+    return await fireworksJson(options);
   } catch (error) {
-    const details = error instanceof Error ? error.message : "Unknown Gemini SDK error";
+    const details =
+      error instanceof Error ? error.message : "Unknown Fireworks error";
     throw createError({
       statusCode: 502,
-      statusMessage: `Gemini request failed: ${details.slice(0, 300)}`,
+      statusMessage: `Fireworks ${step} request failed: ${details.slice(0, 300)}`,
     });
   }
 };
+
+const decide = (prompt: string) =>
+  callFireworks("decision", {
+    messages: [{ role: "user", content: prompt }],
+    schema: decisionJsonSchema,
+  });
+
+const rank = (prompt: string) =>
+  callFireworks("ranking", {
+    messages: [{ role: "user", content: prompt }],
+    schema: rankingJsonSchema,
+    maxTokens: 2500,
+    timeoutMs: 8000,
+  });
 
 const getGlossary = async (index: ReturnType<MeiliSearch["index"]>) => {
   try {
@@ -139,10 +139,18 @@ const getGlossary = async (index: ReturnType<MeiliSearch["index"]>) => {
       facetName: "section",
       facetQuery: "glossary",
     });
-    const sections = [...new Set(facetHits.map((hit) => hit.value).filter((value) => /glossary/i.test(value)))];
+    const sections = [
+      ...new Set(
+        facetHits
+          .map((hit) => hit.value)
+          .filter((value) => /glossary/i.test(value)),
+      ),
+    ];
 
     const filter = sections.length
-      ? sections.map((value) => `section = '${escapeFilterValue(value)}'`).join(" OR ")
+      ? sections
+          .map((value) => `section = '${escapeFilterValue(value)}'`)
+          .join(" OR ")
       : undefined;
 
     const glossarySearch = await index.search<Rule>("", {
@@ -151,9 +159,16 @@ const getGlossary = async (index: ReturnType<MeiliSearch["index"]>) => {
     });
 
     const terms = glossarySearch.hits
-      .filter((hit) => /glossary/i.test((hit as Rule & { section?: string }).section || hit.summary || ""))
+      .filter((hit) =>
+        /glossary/i.test(
+          (hit as Rule & { section?: string }).section || hit.summary || "",
+        ),
+      )
       .slice(0, 80)
-      .map((hit) => `- ${hit.name}: ${cleanText(hit.summary || hit.textContent || "").slice(0, 180)}`);
+      .map(
+        (hit) =>
+          `- ${hit.name}: ${cleanText(hit.summary || hit.textContent || "").slice(0, 180)}`,
+      );
 
     return terms.join("\n").slice(0, 9000);
   } catch {
@@ -164,7 +179,7 @@ const getGlossary = async (index: ReturnType<MeiliSearch["index"]>) => {
 const searchRules = async (
   index: ReturnType<MeiliSearch["index"]>,
   term: string,
-  sections: string[]
+  sections: string[],
 ) => {
   const options: SearchParams = {
     limit: 8,
@@ -175,9 +190,10 @@ const searchRules = async (
     semanticRatio: 0.5,
   };
 
-
   if (sections.length) {
-    options.filter = sections.map((section) => `section = '${escapeFilterValue(section)}'`).join(" OR ");
+    options.filter = sections
+      .map((section) => `section = '${escapeFilterValue(section)}'`)
+      .join(" OR ");
   }
 
   const results = await index.search<Rule>(term, options);
@@ -187,30 +203,33 @@ const searchRules = async (
 export default defineEventHandler(async (event) => {
   const body = await readBody(event);
   const query = requestSchema.parse(body || {});
-  const runtimeConfig = useRuntimeConfig(event);
-  const geminiKey = runtimeConfig.geminiKey || process.env.GEMINI_KEY;
 
-  if (!geminiKey) {
+  if (!fireworksEnabled()) {
     throw createError({
       statusCode: 500,
-      statusMessage: "GEMINI_KEY is missing",
+      statusMessage: "FIREWORKS_KEY is missing",
     });
   }
 
-  const gemini = new GoogleGenAI({ apiKey: geminiKey });
+  const client = useMeili();
 
-  const client = new MeiliSearch({
-    host: "https://meilisearch.frctools.com",
-    apiKey: MEILI_READ_KEY,
-  });
+  const timings: string[] = [];
+  const timed = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
+    const start = Date.now();
+    try {
+      return await work();
+    } finally {
+      timings.push(`${name};dur=${Date.now() - start}`);
+    }
+  };
 
   const index = client.index(`rules-${query.year}`);
-  const glossary = await getGlossary(index);
+  const glossary = await timed("glossary", () => getGlossary(index));
 
   const hitMap = new Map<string, Rule>();
   const usedSearches = new Set<string>();
   let pendingSearches = [query.query];
-  let lastDecision: GeminiDecision = {
+  let lastDecision: Decision = {
     satisfied: false,
     followupSearches: [],
     rerankInstruction: "",
@@ -219,7 +238,11 @@ export default defineEventHandler(async (event) => {
   const maxRounds = 2;
 
   for (let round = 1; round <= maxRounds; round++) {
-    const currentSearches = [...new Set(pendingSearches.map((search) => search.trim()).filter(Boolean))]
+    const currentSearches = [
+      ...new Set(
+        pendingSearches.map((search) => search.trim()).filter(Boolean),
+      ),
+    ]
       .filter((search) => !usedSearches.has(search))
       .slice(0, 4);
 
@@ -227,12 +250,21 @@ export default defineEventHandler(async (event) => {
       break;
     }
 
-    const roundDetails: Array<{ search: string; hits: ReturnType<typeof compactHit>[] }> = [];
+    const roundDetails: Array<{
+      search: string;
+      hits: ReturnType<typeof compactHit>[];
+    }> = [];
     let newHits = 0;
 
-    for (const search of currentSearches) {
-      usedSearches.add(search);
-      const hits = await searchRules(index, search, query.sections);
+    currentSearches.forEach((search) => usedSearches.add(search));
+    const results = await timed(`search${round}`, () =>
+      Promise.all(
+        currentSearches.map((search) =>
+          searchRules(index, search, query.sections),
+        ),
+      ),
+    );
+    results.forEach((hits, i) => {
       for (const hit of hits) {
         if (!hitMap.has(hit.id)) {
           newHits += 1;
@@ -240,10 +272,10 @@ export default defineEventHandler(async (event) => {
         hitMap.set(hit.id, hit);
       }
       roundDetails.push({
-        search,
+        search: currentSearches[i],
         hits: hits.map(compactHit),
       });
-    }
+    });
 
     const allCompactHits = [...hitMap.values()].slice(0, 30).map(compactHit);
 
@@ -264,7 +296,9 @@ export default defineEventHandler(async (event) => {
       "Be strict: satisfied should be true only if the accumulated hits already answer the query well.",
     ].join("\n");
 
-    const parsedDecision = await callGeminiJson<GeminiDecision>(gemini, decisionPrompt, decisionResponseSchema);
+    const parsedDecision = await timed(`decision${round}`, () =>
+      decide(decisionPrompt),
+    );
     lastDecision = decisionSchema.parse(parsedDecision);
 
     if (lastDecision.satisfied) {
@@ -276,7 +310,7 @@ export default defineEventHandler(async (event) => {
 
   const collectedHits = [...hitMap.values()];
   let rankedHits = collectedHits;
-  let ranking: GeminiRanking = {
+  let ranking: Ranking = {
     rankedIds: [],
     droppedIds: [],
     highlights: [],
@@ -286,8 +320,9 @@ export default defineEventHandler(async (event) => {
     const rankingPrompt = [
       "You are finalizing advanced search results for a rules manual query.",
       "Rerank and filter the candidate hits to prioritize relevance and remove low-value results.",
+      "Be strict: keep only hits that directly answer or constrain the query (usually 1-6). Put every other hit in droppedIds, list each ID once, and give highlights only for kept hits.",
       "Use any provided instructions from the previous step.",
-      "For each relevant kept hit, provide short verbatim highlight phrases from the candidate text/summary.",
+      "For each relevant kept hit, provide short verbatim highlight phrases from the candidate text.",
       "These should not cross punctuation boundaries and capture key meaningful snippets that justify the ranking- not just top-level summary statements.",
       "Please prioritize highlights that capture implications, constraints, edge cases, penalties, safety impacts, interactions with other rules, or compliance risks mentioned in the hits.",
       "If the specific reason a hit is relavent is later in the hit text or in a list, it is **crucial** to include a highlight phrase that captures that reason, even in blue boxes.",
@@ -304,7 +339,9 @@ export default defineEventHandler(async (event) => {
     ].join("\n");
 
     try {
-      ranking = rankingSchema.parse(await callGeminiJson<GeminiRanking>(gemini, rankingPrompt, rankingResponseSchema));
+      ranking = rankingSchema.parse(
+        await timed("ranking", () => rank(rankingPrompt)),
+      );
     } catch {
       ranking = {
         rankedIds: collectedHits.map((hit) => hit.id),
@@ -315,13 +352,16 @@ export default defineEventHandler(async (event) => {
 
     const byId = new Map(collectedHits.map((hit) => [hit.id, hit]));
     const droppedSet = new Set(ranking.droppedIds);
-    const ranked = ranking.rankedIds
+    const ranked = [...new Set(ranking.rankedIds)]
       .map((id) => byId.get(id))
       .filter((hit): hit is Rule => Boolean(hit))
       .filter((hit) => !droppedSet.has(hit.id));
 
-    const rest = collectedHits.filter((hit) => !droppedSet.has(hit.id) && !ranking.rankedIds.includes(hit.id));
-    rankedHits = [...ranked, ...rest].slice(0, 12);
+    rankedHits = (
+      ranked.length
+        ? ranked
+        : collectedHits.filter((hit) => !droppedSet.has(hit.id))
+    ).slice(0, 12);
   }
 
   const allowedHighlightIds = new Set(rankedHits.map((hit) => hit.id));
@@ -330,10 +370,17 @@ export default defineEventHandler(async (event) => {
       .filter((entry) => allowedHighlightIds.has(entry.id))
       .map((entry) => [
         entry.id,
-        [...new Set(entry.phrases.map((phrase) => phrase.trim()).filter(Boolean))].slice(0, 5).map((phrase) => phrase.slice(0, 120)),
-      ])
+        [
+          ...new Set(
+            entry.phrases.map((phrase) => phrase.trim()).filter(Boolean),
+          ),
+        ]
+          .slice(0, 5)
+          .map((phrase) => phrase.slice(0, 120)),
+      ]),
   );
 
+  setResponseHeader(event, "Server-Timing", timings.join(", "));
   return {
     hits: rankedHits.map((hit) => ({
       id: hit.id,

@@ -32,7 +32,7 @@ export const getDocument = async (currYear: number, ftc: boolean = false) => {
       ? `https://firstfrc.blob.core.windows.net/frc${currYear}/Manual/HTML/${currYear}${
           currYear < 2024 ? "FRC" : ""
         }GameManual.htm`
-      : `https://ftc-resources.firstinspires.org/file/ftc/game/cm-html`
+      : `https://ftc-resources.firstinspires.org/file/ftc/game/cm-html`,
   );
 
   const arrBuffer = await res.arrayBuffer();
@@ -55,7 +55,7 @@ export const getDocument = async (currYear: number, ftc: boolean = false) => {
 export const fixImages = (
   currYear: number,
   document: Document,
-  ftc: boolean
+  ftc: boolean,
 ) => {
   const images = document.querySelectorAll("img");
   const prefix = !ftc
@@ -72,6 +72,9 @@ export const fixImages = (
   });
 };
 
+const ruleUrl = (currYear: number, ftc: boolean, name: string) =>
+  `https://frctools.com/${currYear}${ftc ? "-ftc" : ""}/rule/${name}`;
+
 /**
  * Switches rule links from anchor links to frctools.com links
  * @param currYear Current year
@@ -80,16 +83,13 @@ export const fixImages = (
 export const fixRuleLinks = (
   currYear: number,
   document: Document,
-  ftc: boolean
+  ftc: boolean,
 ) => {
   const links = document.querySelectorAll(`a[href^="#"]`);
   links.forEach((link) => {
     let slug = link.getAttribute("href")?.split("#")[1];
     if (slug?.match(ruleRegex)) {
-      link.setAttribute(
-        "href",
-        `https://frctools.com/${currYear}${ftc ? "-ftc" : ""}/${slug}`
-      );
+      link.setAttribute("href", ruleUrl(currYear, ftc, slug));
     }
   });
 };
@@ -99,7 +99,7 @@ export const fixRuleLinks = (
 export const fixRuleNumbers = (
   currYear: number,
   document: Document,
-  ftc: boolean
+  ftc: boolean,
 ) => {
   if (currYear !== 2024 || ftc) {
     return consola.warn(`Remove fixRuleNumbers preprocessor`);
@@ -123,7 +123,7 @@ export const fixRuleNumbers = (
 export const fixRuleNumbersFtc = (
   currYear: number,
   document: Document,
-  ftc: boolean
+  ftc: boolean,
 ) => {
   if (currYear !== 2025 || !ftc) {
     return;
@@ -144,7 +144,7 @@ export const fixRuleNumbersFtc = (
         if (numberInt >= 421 && numberInt <= 820 && letter == "G") {
           aTag.setAttribute(
             "name",
-            element?.querySelector("b:first-child")?.textContent?.trim() || ""
+            element?.querySelector("b:first-child")?.textContent?.trim() || "",
           );
         }
       }
@@ -161,11 +161,11 @@ export const fixRuleNumbersFtc = (
 export const fixListRules = (
   currYear: number,
   document: Document,
-  ftc: boolean
+  ftc: boolean,
 ) => {
   if (!ftc && currYear == 2025) {
     const brokenElements = document.querySelectorAll(
-      '.RuleNumber-Robot[style="margin-left:1.0in"], .RuleNumber-Robot[style="margin-left:99.35pt;text-indent:-99.35pt"], .RuleNumber-Game[style="margin-left:.75in;text-indent:-.25in"], .RuleNumber-Robot[align="center"]'
+      '.RuleNumber-Robot[style="margin-left:1.0in"], .RuleNumber-Robot[style="margin-left:99.35pt;text-indent:-99.35pt"], .RuleNumber-Game[style="margin-left:.75in;text-indent:-.25in"], .RuleNumber-Robot[align="center"]',
     );
     for (const brokenElement of brokenElements) {
       brokenElement.classList.remove("RuleNumber-Game");
@@ -184,6 +184,7 @@ export interface Rule {
   evergreen: boolean;
   textContent: string;
   section: string;
+  order: number;
 }
 
 export interface AdditionalContent {
@@ -213,6 +214,17 @@ export interface AdditionalContentText extends AdditionalContent {
   type: AdditionalContentType.Box | AdditionalContentType.Text;
   text: string;
 }
+const NO_TOOLTIP_TAGS = new Set([
+  "script",
+  "style",
+  "tooltip",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+]);
 /**
  * Replace specific text in document with tooltip element and
  * @param searchPattern Regex to search for
@@ -221,7 +233,8 @@ export interface AdditionalContentText extends AdditionalContent {
 const replaceTextInDocument = (
   document: Document,
   searchPattern: string | RegExp,
-  attributeValue: string
+  attributeValue: string,
+  exclude?: Element,
 ) => {
   enum NodeFilter {
     FILTER_REJECT = 2,
@@ -237,18 +250,17 @@ const replaceTextInDocument = (
     document?.defaultView?.NodeFilter.SHOW_TEXT,
     {
       acceptNode: function (node) {
-        if (
-          node.parentNode?.nodeName.toLowerCase() === "script" ||
-          node.parentNode?.nodeName.toLowerCase() === "style"
-        ) {
-          return NodeFilter.FILTER_REJECT;
+        if (!node.textContent?.match(regex)) {
+          return NodeFilter.FILTER_SKIP;
         }
-        if (node.textContent?.match(regex)) {
-          return NodeFilter.FILTER_ACCEPT;
+        for (let el = node.parentElement; el; el = el.parentElement) {
+          if (el === exclude || NO_TOOLTIP_TAGS.has(el.tagName.toLowerCase())) {
+            return NodeFilter.FILTER_REJECT;
+          }
         }
-        return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
       },
-    }
+    },
   );
 
   const nodes = [];
@@ -271,7 +283,7 @@ const replaceTextInDocument = (
       // Add text before the match
       if (match.index > lastIndex) {
         container.appendChild(
-          document.createTextNode(text.slice(lastIndex, match.index))
+          document.createTextNode(text.slice(lastIndex, match.index)),
         );
       }
 
@@ -296,14 +308,14 @@ const replaceTextInDocument = (
 const insertGlossaryMarkup = (
   currYear: number,
   document: Document,
-  ftc: boolean
+  ftc: boolean,
 ) => {
   if (ftc || (currYear !== 2024 && currYear !== 2025 && currYear !== 2026)) {
     return;
   }
   // enumerate glossary items
   const glossarySection = [...document?.querySelectorAll("h1")]?.find(
-    (heading) => heading.textContent?.includes("Glossary")
+    (heading) => heading.textContent?.includes("Glossary"),
   )?.parentElement?.parentElement;
   if (!glossarySection) {
     consola.warn("Glossary heading not found");
@@ -328,37 +340,65 @@ const insertGlossaryMarkup = (
     .reduce((acc, item) => {
       return { ...acc, [item[0]]: item[1] };
     }, {});
-  for (let glossaryTerm in glossaryItems) {
+  const terms = Object.keys(glossaryItems)
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  for (const glossaryTerm of terms) {
+    const escaped = glossaryTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     replaceTextInDocument(
       document,
-      `\\b(${glossaryTerm})S?\\b`,
-      glossaryItems[glossaryTerm]
+      `\\b(${escaped})S?\\b`,
+      glossaryItems[glossaryTerm],
+      glossaryTableBody.closest("table") ?? glossaryTableBody,
     );
   }
 };
 export const getRulesCorpus = (
   currYear: number,
   document: Document,
-  ftc: boolean
+  ftc: boolean,
 ) => {
   const sectionsAndRules = document.querySelectorAll(
-    `div > h2, [class*="RuleNumber"]:has(a)`
+    `div > h1, div > h2, div > h3, [class*="RuleNumber"]:has(a)`,
   );
   let output: Record<string, Rule> = {};
+  const anchors = new Map<string, string>();
+  let order = 0;
+  let sectionText = "";
   for (let rule of sectionsAndRules) {
+    const chapter = rule.tagName == "H1";
+    let wrapped = false;
+    if (chapter) {
+      sectionText =
+        rule.textContent?.replace(/\s+|\n/, " - ").replace(/\n/g, " ") || "";
+      if (
+        rule.parentElement?.tagName == "DIV" &&
+        rule.parentElement.children.length == 1
+      ) {
+        rule = rule.parentElement;
+        wrapped = true;
+      }
+    }
     if (rule.textContent?.trim() == "") {
       consola.warn("Ignoring a rule");
       continue;
     }
-    const section = rule.tagName.toLowerCase() == "h2";
+    const section = chapter || /^h[23]$/i.test(rule.tagName);
     const additionalContent: AdditionalContent[] = [];
     const htmlContent: string[] = [];
     const ruleSelector =
-      `:has(h2), h2, [class*=RulesNumber], [class*=TRules-Evergreen], [class*="RuleNumber"]:has(a)` +
+      `:has(h1, h2, h3), h1, h2, h3, [class*=RulesNumber], [class*=TRules-Evergreen], [class*="RuleNumber"]:has(a)` +
       (section ? `` : `:not([align="center"])`);
     if (!rule.nextElementSibling) continue;
+    const names: string[] = [];
     traverseUntilSelector(ruleSelector, rule, (element: Element) => {
-      htmlContent.push(element.outerHTML);
+      htmlContent.push(
+        element == rule && wrapped
+          ? element.querySelector("h1")!.outerHTML
+          : element.outerHTML,
+      );
+      for (const a of element.querySelectorAll("a[name]"))
+        names.push(a.getAttribute("name")!);
       additionalContent.push({
         text: element.textContent,
         type: element.querySelector('[class*="BlueBox"]')
@@ -376,20 +416,35 @@ export const getRulesCorpus = (
         } as AdditionalContentImage);
       }
     });
+    if (
+      chapter &&
+      htmlContent
+        .slice(1)
+        .every(
+          (html) =>
+            !/<img/i.test(html) && !html.replace(/<[^>]+>|&nbsp;|\s/g, ""),
+        )
+    ) {
+      continue;
+    }
     const key =
-      (section
-        ? rule?.textContent?.match(/^\d+\.\d(\.\d)?/)?.[0]
-        : [...rule.querySelectorAll("a")]
-            .find((element) => {
-              return element.getAttribute("name")?.match(ruleRegex);
-            })
-            ?.getAttribute("name")) ??
+      (chapter
+        ? rule?.textContent?.match(/^\s*(\d+)/)?.[1]
+        : section
+          ? rule?.textContent?.match(/^\s*(\d+(?:\.\d+)+)/)?.[1]
+          : [...rule.querySelectorAll("a")]
+              .find((element) => {
+                return element.getAttribute("name")?.match(ruleRegex);
+              })
+              ?.getAttribute("name")) ??
       rule?.querySelector("b:first-child")?.textContent?.trim() ??
       rule
         .querySelector(`span.Headline-Evergreen:first-child`)
         ?.textContent?.trim() ??
       `FIXME${Math.floor(Math.random() * 100)}`;
-    const sectionText = rule.parentElement?.querySelector<HTMLHeadingElement>('div > h1')?.textContent?.replace(/\s+|\n/, ' - ').replace(/\n/g, " ") || "";
+    if (output[key])
+      consola.warn(`Duplicate entry ${key}: keeping the later one`);
+    for (const name of names) if (!anchors.has(name)) anchors.set(name, key);
     output[key] = {
       name: key,
       type: section ? Type.Section : Type.Rule,
@@ -399,8 +454,22 @@ export const getRulesCorpus = (
       additionalContent,
       evergreen: false,
       textContent: rule?.textContent || "",
-      section: sectionText
+      section: sectionText,
+      order: order++,
     };
+  }
+  for (const rule of Object.values(output)) {
+    const text = rule.text.replace(/href="#([^"]+)"/g, (match, name) => {
+      const target = anchors.get(name);
+      if (!target) return match;
+      return /^\d+$/.test(target)
+        ? `href="https://frctools.com/${currYear}${ftc ? "-ftc" : ""}/manual/${target}"`
+        : `href="${ruleUrl(currYear, ftc, target)}"`;
+    });
+    if (text != rule.text) {
+      rule.text = text;
+      rule.markdownContent = turndown.turndown(text);
+    }
   }
   return output;
 };
@@ -416,7 +485,7 @@ export const getRulesCorpus = (
 const traverseUntilSelector = (
   selector: string,
   element: Element,
-  callback: Function
+  callback: Function,
 ) => {
   callback(element);
   let currentElement = element.nextElementSibling;
@@ -439,8 +508,8 @@ export const scrapeRules = async () => {
   const currYear = ftc
     ? 2027
     : process.env.YEAR_SPECIFIC
-    ? parseInt(process.env.YEAR_SPECIFIC)
-    : new Date().getFullYear();
+      ? parseInt(process.env.YEAR_SPECIFIC)
+      : new Date().getFullYear();
   if (
     currYear == 2025 &&
     !ftc &&
@@ -464,13 +533,17 @@ export const scrapeRules = async () => {
   }
   const rules = getRulesCorpus(currYear, document, ftc);
   const fixmeCount = Object.keys(rules).filter((name) =>
-    name.includes("FIXME")
+    name.includes("FIXME"),
   ).length;
   if (fixmeCount) {
     consola.error(`Couldn't find name for ${fixmeCount} rules `);
   }
 
   if (process.env.DRY_RUN === "true") {
+    if (process.env.DRY_RUN_OUT) {
+      const { writeFileSync } = await import("node:fs");
+      writeFileSync(process.env.DRY_RUN_OUT, JSON.stringify(rules, null, 2));
+    }
     consola.log("Dry run. No changes made to Meilisearch.");
     return;
   }
@@ -500,7 +573,7 @@ export const scrapeRules = async () => {
       error instanceof MeiliSearchApiError &&
       error.cause?.code == "index_not_found"
     ) {
-      client.createIndex(index);
+      await client.createIndex(index);
       consola.log(`Created index ${index}`);
     } else {
       throw error;
@@ -514,13 +587,17 @@ export const scrapeRules = async () => {
     "evergreen",
     "type",
     "textContent",
-    "section"
+    "section",
   ];
   for (const attribute of wantedAttributes) {
     if (!attributes.includes(attribute)) {
       await idx.updateFilterableAttributes(wantedAttributes);
       break;
     }
+  }
+  const MAX_TOTAL_HITS = 5000;
+  if ((await idx.getPagination()).maxTotalHits !== MAX_TOTAL_HITS) {
+    await idx.updatePagination({ maxTotalHits: MAX_TOTAL_HITS });
   }
 
   const currEmbedderSettings = await client.index(index).getEmbedders();
@@ -566,7 +643,7 @@ export const scrapeRules = async () => {
           id: btoa(rule.name).replaceAll("=", ""),
         };
       }),
-      { primaryKey: "id" }
+      { primaryKey: "id" },
     )
     .then((res) => consola.log(res))
     .catch((err) => consola.error(err));
